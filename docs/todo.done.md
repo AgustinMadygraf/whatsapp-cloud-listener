@@ -1,0 +1,111 @@
+# Tareas Ejecutadas (`docs/todo.done.md`)
+
+## 2026-03-19 - skill-backend-orchestrator
+
+### [alta] No ejecutar Flask en modo debug por defecto
+- Skill origen: `skill-backend-code-audit`
+- Ubicacion: `run.py:55`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: `debug` ahora se controla via `FLASK_DEBUG` (false por defecto).
+- Validacion: `pytest` en verde (`5 passed`).
+
+### [media] Falta manejo de errores y observabilidad en parseo de webhook
+- Skill origen: `skill-backend-code-audit`
+- Ubicacion: `run.py:37`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Rechazo explicito de JSON invalido con `400` y warning de observabilidad.
+- Validacion: Test `test_post_webhook_rejects_invalid_json`.
+
+### [media] Logging de mensajes con posible PII a stdout
+- Skill origen: `code-audit`
+- Ubicacion: `run.py:43`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Reemplazo de `print` por logger y omision de contenido de texto/remitente.
+- Validacion: Revisado en `run.py` y regresion cubierta por suite webhook.
+
+### [media] Brecha critica de testing backend (sin pytest ni suites)
+- Skill origen: `skill-backend-testing`
+- Ubicacion: `tests/`
+- Decision: Ejecutada automaticamente (duda de bajo nivel resuelta por el agente).
+- Opciones evaluadas:
+  - Opcion A: Crear solo smoke manual ad-hoc.
+  - Opcion B: Instalar `pytest` y crear suite automatizada minima.
+- Opcion elegida: B (mejor mantenibilidad y deteccion de regresiones en CI).
+- Implementacion:
+  - Nuevo `requirements-dev.txt` con `pytest`.
+  - Nuevo `tests/test_webhook.py` con casos de token/firma/json invalido.
+- Validacion: `python -m pytest -q` => `5 passed`.
+
+## 2026-03-19 - todo-workflow (ADR-001)
+
+### [alta] Definir puerto de idempotencia desacoplado
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/use_cases/ports/idempotency_store.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Interface `IdempotencyStore` con metodos `exists` y `mark_processed`.
+- Validacion: Integracion usada por implementacion en memoria y tests en verde.
+
+### [alta] Crear implementacion en memoria con TTL
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/infrastructure/memory/idempotency_store_memory.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Store en memoria con expiracion por timestamp y limpieza de entradas vencidas.
+- Validacion: Cobertura indirecta mediante prueba de no reprocesamiento por `msg.id`.
+
+### [alta] Integrar verificacion de idempotencia en flujo webhook
+- Skill origen: `todo-workflow`
+- Ubicacion: `run.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Verificacion previa por `msg.id`; duplicados se omiten y se registran en log.
+- Validacion: `test_post_webhook_skips_duplicate_message_id`.
+
+### [alta] Configurar variable de entorno de TTL
+- Skill origen: `todo-workflow`
+- Ubicacion: `.env.example`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Se agrego `WEBHOOK_IDEMPOTENCY_TTL_SECONDS=300`.
+- Validacion: `run.py` lee la variable y aplica fallback seguro.
+
+### [alta] Agregar pruebas automatizadas de no reprocesamiento
+- Skill origen: `todo-workflow`
+- Ubicacion: `tests/test_webhook.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Nuevo test enviando dos veces el mismo payload con igual `msg.id`.
+- Validacion: Suite completa `pytest` en verde (`6 passed`).
+
+## 2026-03-19 - todo-workflow (ADR-002)
+
+### [media] Extraer verificacion de webhook a caso de uso
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/use_cases/verify_webhook.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Se creo `verify_webhook_subscription` como funcion pura.
+- Validacion: Cobertura en `tests/test_use_cases.py`.
+
+### [media] Extraer validacion de firma a caso de uso
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/use_cases/validate_signature.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Se creo `has_valid_signature` reutilizable y desacoplada de Flask.
+- Validacion: Cobertura en `tests/test_use_cases.py`.
+
+### [media] Crear controlador de entrada para POST webhook
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/interface_adapters/controllers/webhook_controller.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Se centralizo parseo/iteracion de eventos y deduplicacion por `msg.id`.
+- Validacion: Reutilizado por `run.py` y cubierto por tests HTTP existentes.
+
+### [media] Reducir `run.py` a bootstrap/wiring
+- Skill origen: `todo-workflow`
+- Ubicacion: `run.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Las rutas delegan en casos de uso y controller; se retiro logica de negocio embebida.
+- Validacion: Tests de contrato HTTP en `tests/test_webhook.py` en verde.
+
+### [media] Ajustar y ampliar pruebas
+- Skill origen: `todo-workflow`
+- Ubicacion: `tests/test_use_cases.py`, `tests/test_webhook.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: Nuevas pruebas unitarias para casos de uso extraidos, manteniendo pruebas de endpoint.
+- Validacion: `python -m pytest -q` => `10 passed`.
