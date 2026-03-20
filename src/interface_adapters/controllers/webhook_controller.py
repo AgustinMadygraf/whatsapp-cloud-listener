@@ -9,6 +9,7 @@ from typing import Any
 from src.entities.whatsapp_message import WhatsAppMessage
 from src.use_cases.ports.idempotency_store import IdempotencyStore
 from src.use_cases.ports.logger_port import AppLogger
+from src.use_cases.ports.received_messages_store import ReceivedMessagesStore
 
 
 def process_webhook_event(
@@ -16,6 +17,7 @@ def process_webhook_event(
     idempotency_store: IdempotencyStore,
     ttl_seconds: int,
     logger: AppLogger,
+    received_messages_store: ReceivedMessagesStore | None = None,
 ) -> tuple[str, int]:
     if body is None:
         logger.warning("Webhook payload is not valid JSON")
@@ -48,6 +50,8 @@ def process_webhook_event(
                     message.message_type,
                     message.timestamp,
                 )
+                if received_messages_store is not None:
+                    received_messages_store.add(message)
                 processed_messages += 1
 
     logger.info(

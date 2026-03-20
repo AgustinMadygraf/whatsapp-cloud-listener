@@ -143,3 +143,57 @@ def test_health_endpoint(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.get_json() == {"status": "ok"}
+
+
+def test_admin_messages_returns_recent_received_messages(client):
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "id": "wamid-admin-1",
+                                    "type": "text",
+                                    "timestamp": "1710000001",
+                                    "from": "5491111111111",
+                                    "text": {"body": "hola admin"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    raw_payload = json.dumps(payload).encode("utf-8")
+    signature = _signature("test_app_secret", raw_payload)
+
+    post_response = client.post(
+        "/webhook",
+        data=raw_payload,
+        headers={"X-Hub-Signature-256": signature},
+        content_type="application/json",
+    )
+    assert post_response.status_code == 200
+
+    response = client.get("/admin/messages?limit=10")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["count"] >= 1
+    assert data["returned"] >= 1
+    assert data["total_stored"] >= data["returned"]
+    assert data["limit"] == 10
+    assert "request_id" in data
+    assert "generated_at" in data
+    assert "has_more" in data
+    assert any(item["id"] == "wamid-admin-1" for item in data["items"])
+
+
+def test_admin_messages_limit_fallback_when_invalid(client):
+    response = client.get("/admin/messages?limit=abc")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "count" in data
+    assert data["limit"] == 50

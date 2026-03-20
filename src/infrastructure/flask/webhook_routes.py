@@ -4,13 +4,14 @@ Path: src/infrastructure/flask/webhook_routes.py
 
 from __future__ import annotations
 
-import hashlib
 import os
 import uuid
+from datetime import datetime, timezone
 
 from flask import Blueprint, abort, current_app, request
 
 from src.infrastructure.memory.idempotency_store_memory import InMemoryIdempotencyStore
+from src.infrastructure.memory.received_messages_store_memory import InMemoryReceivedMessagesStore
 from src.interface_adapters.controllers.webhook_controller import process_webhook_event
 from src.use_cases.validate_signature import has_valid_signature
 from src.use_cases.verify_webhook import verify_webhook_subscription
@@ -18,6 +19,7 @@ from src.use_cases.verify_webhook import verify_webhook_subscription
 webhook_bp = Blueprint("webhook", __name__)
 
 _idempotency_store = InMemoryIdempotencyStore()
+_received_messages_store = InMemoryReceivedMessagesStore(max_items=500)
 
 
 def _get_signature_failure_reason(signature: str) -> str:
@@ -28,18 +30,6 @@ def _get_signature_failure_reason(signature: str) -> str:
     if len(signature) != len("sha256=") + 64:
         return "invalid_signature_length"
     return "signature_mismatch"
-
-
-def _get_signature_prefix(signature: str) -> str:
-    if not signature:
-        return "none"
-    if len(signature) <= 16:
-        return signature
-    return f"{signature[:16]}..."
-
-
-def _get_body_sha256(raw_body: bytes) -> str:
-    return hashlib.sha256(raw_body).hexdigest()
 
 
 @webhook_bp.get("/webhook")
@@ -68,6 +58,47 @@ def health_check():
     return {"status": "ok"}, 200
 
 
+@webhook_bp.get("/admin/messages")
+def list_recent_messages():
+    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    raw_limit = request.args.get("limit", "50")
+    try:
+        limit = int(raw_limit)
+    except ValueError:
+        limit = 50
+
+    messages = _received_messages_store.list_recent(limit=limit)
+    total_stored = _received_messages_store.count()
+    safe_limit = max(1, min(limit, 500))
+    items = [
+        {
+            "id": message.message_id,
+            "type": message.message_type,
+            "timestamp": message.timestamp,
+            "from": message.sender,
+            "text": message.text_body,
+        }
+        for message in messages
+    ]
+    current_app.logger.info(
+        "[admin] messages request_id=%s limit=%s total_stored=%s returned=%s",
+        request_id,
+        safe_limit,
+        total_stored,
+        len(items),
+    )
+    return {
+        "request_id": request_id,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "limit": safe_limit,
+        "total_stored": total_stored,
+        "returned": len(items),
+        "has_more": total_stored > len(items),
+        "count": len(items),
+        "items": items,
+    }, 200
+
+
 @webhook_bp.post("/webhook")
 def receive_webhook():
     app_secret = os.environ["APP_SECRET"]
@@ -81,8 +112,8 @@ def receive_webhook():
     if not has_valid_signature(raw_body=raw_body, received_signature=signature, app_secret=app_secret):
         message = (
             "Webhook signature validation failed request_id=%s reason=%s remote_addr=%s method=%s "
-            "path=%s content_type=%s user_agent=%s body_bytes=%s body_sha256=%s "
-            "signature_present=%s signature_len=%s signature_prefix=%s startup_check=%s"
+            "path=%s content_type=%s user_agent=%s body_bytes=%s "
+            "signature_present=%s signature_len=%s startup_check=%s"
         )
         log_args = (
             request_id,
@@ -93,10 +124,8 @@ def receive_webhook():
             request.content_type,
             request.user_agent.string,
             len(raw_body),
-            _get_body_sha256(raw_body),
             bool(signature),
             len(signature),
-            _get_signature_prefix(signature),
             is_startup_check,
         )
         if is_startup_check:
@@ -110,4 +139,5 @@ def receive_webhook():
         idempotency_store=_idempotency_store,
         ttl_seconds=current_app.config["WEBHOOK_IDEMPOTENCY_TTL_SECONDS"],
         logger=current_app.logger,
+        received_messages_store=_received_messages_store,
     )
