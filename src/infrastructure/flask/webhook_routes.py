@@ -32,6 +32,25 @@ def _get_signature_failure_reason(signature: str) -> str:
     return "signature_mismatch"
 
 
+def _mask_phone(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if len(value) <= 4:
+        return "*" * len(value)
+    return f"{'*' * (len(value) - 4)}{value[-4:]}"
+
+
+def _mask_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    trimmed = value.strip()
+    if not trimmed:
+        return ""
+    if len(trimmed) <= 8:
+        return "*" * len(trimmed)
+    return f"{trimmed[:4]}...{trimmed[-2:]}"
+
+
 @webhook_bp.get("/webhook")
 def verify_webhook():
     mode = request.args.get("hub.mode")
@@ -61,6 +80,7 @@ def health_check():
 @webhook_bp.get("/admin/messages")
 def list_recent_messages():
     request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    include_sensitive = request.args.get("include_sensitive", "0") in {"1", "true", "yes", "on"}
     raw_limit = request.args.get("limit", "50")
     try:
         limit = int(raw_limit)
@@ -75,22 +95,24 @@ def list_recent_messages():
             "id": message.message_id,
             "type": message.message_type,
             "timestamp": message.timestamp,
-            "from": message.sender,
-            "text": message.text_body,
+            "from": message.sender if include_sensitive else _mask_phone(message.sender),
+            "text": message.text_body if include_sensitive else _mask_text(message.text_body),
         }
         for message in messages
     ]
     current_app.logger.info(
-        "[admin] messages request_id=%s limit=%s total_stored=%s returned=%s",
+        "[admin] messages request_id=%s limit=%s total_stored=%s returned=%s include_sensitive=%s",
         request_id,
         safe_limit,
         total_stored,
         len(items),
+        include_sensitive,
     )
     return {
         "request_id": request_id,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "limit": safe_limit,
+        "include_sensitive": include_sensitive,
         "total_stored": total_stored,
         "returned": len(items),
         "has_more": total_stored > len(items),

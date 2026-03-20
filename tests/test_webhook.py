@@ -185,6 +185,7 @@ def test_admin_messages_returns_recent_received_messages(client):
     assert data["returned"] >= 1
     assert data["total_stored"] >= data["returned"]
     assert data["limit"] == 10
+    assert data["include_sensitive"] is False
     assert "request_id" in data
     assert "generated_at" in data
     assert "has_more" in data
@@ -197,3 +198,84 @@ def test_admin_messages_limit_fallback_when_invalid(client):
     data = response.get_json()
     assert "count" in data
     assert data["limit"] == 50
+
+
+def test_admin_messages_masks_sensitive_fields_by_default(client):
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "id": "wamid-admin-mask-1",
+                                    "type": "text",
+                                    "timestamp": "1710000002",
+                                    "from": "5491187654321",
+                                    "text": {"body": "mensaje sensible"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    raw_payload = json.dumps(payload).encode("utf-8")
+    signature = _signature("test_app_secret", raw_payload)
+
+    post_response = client.post(
+        "/webhook",
+        data=raw_payload,
+        headers={"X-Hub-Signature-256": signature},
+        content_type="application/json",
+    )
+    assert post_response.status_code == 200
+
+    response = client.get("/admin/messages?limit=10")
+    data = response.get_json()
+    target = next(item for item in data["items"] if item["id"] == "wamid-admin-mask-1")
+    assert target["from"] == "*********4321"
+    assert target["text"] == "mens...le"
+
+
+def test_admin_messages_include_sensitive_true(client):
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "id": "wamid-admin-sensitive-1",
+                                    "type": "text",
+                                    "timestamp": "1710000003",
+                                    "from": "5491177778888",
+                                    "text": {"body": "texto real"},
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    raw_payload = json.dumps(payload).encode("utf-8")
+    signature = _signature("test_app_secret", raw_payload)
+
+    post_response = client.post(
+        "/webhook",
+        data=raw_payload,
+        headers={"X-Hub-Signature-256": signature},
+        content_type="application/json",
+    )
+    assert post_response.status_code == 200
+
+    response = client.get("/admin/messages?limit=10&include_sensitive=1")
+    data = response.get_json()
+    assert data["include_sensitive"] is True
+    target = next(item for item in data["items"] if item["id"] == "wamid-admin-sensitive-1")
+    assert target["from"] == "5491177778888"
+    assert target["text"] == "texto real"
