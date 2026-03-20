@@ -21,17 +21,25 @@ def process_webhook_event(
         logger.warning("Webhook payload is not valid JSON")
         return "invalid json", 400
 
-    for entry in body.get("entry", []):
-        for change in entry.get("changes", []):
+    entries = body.get("entry", [])
+    processed_messages = 0
+    duplicate_messages = 0
+    malformed_messages = 0
+    for entry in entries:
+        changes = entry.get("changes", [])
+        for change in changes:
             value = change.get("value", {})
-            for msg in value.get("messages", []):
+            messages = value.get("messages", [])
+            for msg in messages:
                 message = WhatsAppMessage.from_payload(msg)
                 if message is None:
                     logger.warning("Skipping malformed WhatsApp message payload")
+                    malformed_messages += 1
                     continue
 
                 if idempotency_store.exists(message.message_id):
                     logger.info("Skipping duplicated WhatsApp message id=%s", message.message_id)
+                    duplicate_messages += 1
                     continue
                 idempotency_store.mark_processed(message.message_id, ttl_seconds)
                 logger.info(
@@ -40,5 +48,13 @@ def process_webhook_event(
                     message.message_type,
                     message.timestamp,
                 )
+                processed_messages += 1
+
+    logger.info(
+        "Webhook processed summary processed=%s duplicates=%s malformed=%s",
+        processed_messages,
+        duplicate_messages,
+        malformed_messages,
+    )
 
     return "ok", 200

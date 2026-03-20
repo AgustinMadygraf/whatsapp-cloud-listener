@@ -1,6 +1,12 @@
+"""
+Path: src/infrastructure/flask/webhook_routes.py
+"""
+
 from __future__ import annotations
 
+import hashlib
 import os
+import uuid
 
 from flask import Blueprint, abort, current_app, request
 
@@ -14,15 +20,52 @@ webhook_bp = Blueprint("webhook", __name__)
 _idempotency_store = InMemoryIdempotencyStore()
 
 
+def _get_signature_failure_reason(signature: str) -> str:
+    if not signature:
+        return "missing_signature_header"
+    if not signature.startswith("sha256="):
+        return "invalid_signature_prefix"
+    if len(signature) != len("sha256=") + 64:
+        return "invalid_signature_length"
+    return "signature_mismatch"
+
+
+def _get_signature_prefix(signature: str) -> str:
+    if not signature:
+        return "none"
+    if len(signature) <= 16:
+        return signature
+    return f"{signature[:16]}..."
+
+
+def _get_body_sha256(raw_body: bytes) -> str:
+    return hashlib.sha256(raw_body).hexdigest()
+
+
 @webhook_bp.get("/webhook")
 def verify_webhook():
+    mode = request.args.get("hub.mode")
+    token = request.args.get("hub.verify_token")
+    challenge = request.args.get("hub.challenge")
+
+    # Noise reduction: browsing /webhook without Meta verification query params is common.
+    if mode is None and token is None and challenge is None:
+        return "forbidden", 403
+
     verify_token = os.environ["VERIFY_TOKEN"]
-    return verify_webhook_subscription(
-        mode=request.args.get("hub.mode"),
-        token=request.args.get("hub.verify_token"),
-        challenge=request.args.get("hub.challenge"),
+    response_body, status = verify_webhook_subscription(
+        mode=mode,
+        token=token,
+        challenge=challenge,
         verify_token=verify_token,
     )
+    current_app.logger.info("Webhook verification result status=%s", status)
+    return response_body, status
+
+
+@webhook_bp.get("/health")
+def health_check():
+    return {"status": "ok"}, 200
 
 
 @webhook_bp.post("/webhook")
@@ -30,8 +73,36 @@ def receive_webhook():
     app_secret = os.environ["APP_SECRET"]
     raw_body = request.get_data()
     signature = request.headers.get("X-Hub-Signature-256", "")
+    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    is_startup_check = request.headers.get("X-Startup-Check") == "1"
+
+    current_app.logger.info("Incoming webhook request body_bytes=%s", len(raw_body))
 
     if not has_valid_signature(raw_body=raw_body, received_signature=signature, app_secret=app_secret):
+        message = (
+            "Webhook signature validation failed request_id=%s reason=%s remote_addr=%s method=%s "
+            "path=%s content_type=%s user_agent=%s body_bytes=%s body_sha256=%s "
+            "signature_present=%s signature_len=%s signature_prefix=%s startup_check=%s"
+        )
+        log_args = (
+            request_id,
+            _get_signature_failure_reason(signature),
+            request.remote_addr,
+            request.method,
+            request.path,
+            request.content_type,
+            request.user_agent.string,
+            len(raw_body),
+            _get_body_sha256(raw_body),
+            bool(signature),
+            len(signature),
+            _get_signature_prefix(signature),
+            is_startup_check,
+        )
+        if is_startup_check:
+            current_app.logger.info(message, *log_args)
+        else:
+            current_app.logger.error(message, *log_args)
         abort(401)
 
     return process_webhook_event(

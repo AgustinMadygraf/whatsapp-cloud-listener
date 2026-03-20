@@ -4,11 +4,27 @@ Path: src/infrastructure/settings/config.py
 
 from __future__ import annotations
 
+import logging
 import os
+
+NGROK_ENABLED = True
+
+
+def load_environment() -> None:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
 
 
 def get_flask_debug() -> bool:
     return os.getenv("FLASK_DEBUG", "0").lower() in {"1", "true", "yes", "on"}
+
+
+def get_log_level() -> int:
+    return logging.INFO
 
 
 def get_idempotency_ttl_seconds() -> int:
@@ -35,3 +51,15 @@ def get_cloud_api_access_token() -> str:
 
 def get_wa_phone_number_id() -> str:
     return os.getenv("WA_PHONE_NUMBER_ID", "")
+
+
+def is_ngrok_enabled() -> bool:
+    return NGROK_ENABLED
+
+
+def get_ngrok_subdomain() -> str:
+    return os.getenv("NGROK_SUBDOMAIN", "").strip()
+
+
+def get_ngrok_authtoken() -> str:
+    return os.getenv("NGROK_AUTHTOKEN", "").strip()

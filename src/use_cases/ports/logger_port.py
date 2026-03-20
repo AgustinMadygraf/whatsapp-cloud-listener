@@ -13,3 +13,6 @@ class AppLogger(Protocol):
 
     def warning(self, msg: str, *args: object, **kwargs: object) -> None:
         ...
+
+    def error(self, msg: str, *args: object, **kwargs: object) -> None:
+        ...

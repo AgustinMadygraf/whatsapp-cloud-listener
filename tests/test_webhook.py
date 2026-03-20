@@ -137,3 +137,9 @@ def test_post_webhook_skips_duplicate_message_id(client, caplog):
     messages = [record.getMessage() for record in caplog.records]
     assert sum("Incoming WhatsApp message id=wamid-dup-1" in message for message in messages) == 1
     assert sum("Skipping duplicated WhatsApp message id=wamid-dup-1" in message for message in messages) == 1
+
+
+def test_health_endpoint(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
