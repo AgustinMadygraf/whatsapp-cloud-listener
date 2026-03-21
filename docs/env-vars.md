@@ -21,6 +21,26 @@ Este proyecto usa variables de entorno para configurar seguridad, credenciales d
 - Uso: identificar el numero de telefono de WhatsApp Business en llamadas API.
 - Origen: WhatsApp > Getting Started.
 
+## `ADMIN_API_TOKEN`
+- Uso: autenticacion del endpoint administrativo `GET /admin/messages`.
+- Origen: secreto interno definido por el equipo.
+- Recomendacion: enviar en header `Authorization: Bearer <token>` (o `X-Admin-Token`).
+- Si esta vacia o en placeholder (por ejemplo `replace_me`), la app genera un valor aleatorio seguro y lo persiste en `.env`.
+
+## `ADMIN_MESSAGES_ALLOW_SENSITIVE`
+- Uso: habilitar salida de datos sin enmascarar cuando se solicita `include_sensitive=1`.
+- Valores: `1/true/yes/on` para habilitar; cualquier otro valor lo deja deshabilitado.
+- Recomendacion: mantener en `0` por defecto y habilitar solo en entorno local/controlado.
+
+## `ADMIN_MESSAGES_LOCAL_ONLY`
+- Uso: restringir `GET /admin/messages` solo a clientes loopback (`127.0.0.1` y `::1`).
+- Valores: `1/true/yes/on` para habilitar (default recomendado); `0/false/no/off` para deshabilitar.
+- Recomendacion: mantener en `1` para evitar acceso desde enlaces publicos/tuneles.
+
+## `ADMIN_MESSAGES_REQUIRE_AUTH`
+- Uso: exigir token en `Authorization: Bearer <ADMIN_API_TOKEN>` (o `X-Admin-Token`) para `GET /admin/messages`.
+- Valores: `1/true/yes/on` para exigir auth (default recomendado); `0/false/no/off` para deshabilitar solo en desarrollo local.
+
 ## `NGROK_SUBDOMAIN`
 - Uso: subdominio reservado (o dominio completo reservado) para exponer una URL publica estable del webhook durante desarrollo.
 - Ejemplos validos:
@@ -40,6 +60,10 @@ VERIFY_TOKEN=replace_me
 APP_SECRET=replace_me
 CLOUD_API_ACCESS_TOKEN=replace_me
 WA_PHONE_NUMBER_ID=replace_me
+ADMIN_API_TOKEN=replace_me
+ADMIN_MESSAGES_ALLOW_SENSITIVE=0
+ADMIN_MESSAGES_LOCAL_ONLY=1
+ADMIN_MESSAGES_REQUIRE_AUTH=1
 NGROK_SUBDOMAIN=replace_me
 NGROK_AUTHTOKEN=replace_me
 ```

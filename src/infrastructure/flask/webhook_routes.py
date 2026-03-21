@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
+from hmac import compare_digest
 
 from flask import Blueprint, abort, current_app, request
 
@@ -51,6 +52,59 @@ def _mask_text(value: str | None) -> str | None:
     return f"{trimmed[:4]}...{trimmed[-2:]}"
 
 
+def _is_truthy(value: str | None) -> bool:
+    if value is None:
+        return False
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _extract_admin_token() -> str:
+    auth_header = request.headers.get("Authorization", "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return request.headers.get("X-Admin-Token", "").strip()
+
+
+def _is_loopback_address(remote_addr: str | None) -> bool:
+    if remote_addr is None:
+        return False
+    return remote_addr in {"127.0.0.1", "::1"}
+
+
+def _enforce_admin_network_policy(request_id: str) -> None:
+    local_only = bool(current_app.config.get("ADMIN_MESSAGES_LOCAL_ONLY", True))
+    remote_addr = request.remote_addr
+    if local_only and not _is_loopback_address(remote_addr):
+        current_app.logger.warning(
+            "[admin] request_id=%s rejected by network policy local_only=%s remote_addr=%s",
+            request_id,
+            local_only,
+            remote_addr,
+        )
+        abort(403)
+
+
+def _authorize_admin_request(request_id: str) -> None:
+    require_auth = bool(current_app.config.get("ADMIN_MESSAGES_REQUIRE_AUTH", True))
+    if not require_auth:
+        return
+
+    expected_token = str(current_app.config.get("ADMIN_API_TOKEN", "")).strip()
+    presented_token = _extract_admin_token()
+
+    if not expected_token:
+        current_app.logger.error("[admin] request_id=%s admin access misconfigured: missing ADMIN_API_TOKEN", request_id)
+        abort(403)
+
+    if not presented_token:
+        current_app.logger.warning("[admin] request_id=%s missing admin credentials", request_id)
+        abort(401)
+
+    if not compare_digest(presented_token, expected_token):
+        current_app.logger.warning("[admin] request_id=%s invalid admin credentials", request_id)
+        abort(403)
+
+
 @webhook_bp.get("/webhook")
 def verify_webhook():
     mode = request.args.get("hub.mode")
@@ -80,16 +134,22 @@ def health_check():
 @webhook_bp.get("/admin/messages")
 def list_recent_messages():
     request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
-    include_sensitive = request.args.get("include_sensitive", "0") in {"1", "true", "yes", "on"}
+    _enforce_admin_network_policy(request_id=request_id)
+    _authorize_admin_request(request_id=request_id)
+
+    requested_sensitive = _is_truthy(request.args.get("include_sensitive", "0"))
+    include_sensitive_enabled = bool(current_app.config.get("ADMIN_MESSAGES_ALLOW_SENSITIVE", False))
+    include_sensitive = requested_sensitive and include_sensitive_enabled
+
     raw_limit = request.args.get("limit", "50")
     try:
         limit = int(raw_limit)
     except ValueError:
         limit = 50
 
-    messages = _received_messages_store.list_recent(limit=limit)
-    total_stored = _received_messages_store.count()
     safe_limit = max(1, min(limit, 500))
+    messages = _received_messages_store.list_recent(limit=safe_limit)
+    total_stored = _received_messages_store.count()
     items = [
         {
             "id": message.message_id,
@@ -101,12 +161,13 @@ def list_recent_messages():
         for message in messages
     ]
     current_app.logger.info(
-        "[admin] messages request_id=%s limit=%s total_stored=%s returned=%s include_sensitive=%s",
+        "[admin] messages request_id=%s limit=%s total_stored=%s returned=%s include_sensitive=%s sensitive_allowed=%s",
         request_id,
         safe_limit,
         total_stored,
         len(items),
         include_sensitive,
+        include_sensitive_enabled,
     )
     return {
         "request_id": request_id,
