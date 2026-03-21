@@ -7,6 +7,9 @@ import os
 
 from flask import Flask
 
+_STRICT_REQUIRED_ENV_VARS = ("VERIFY_TOKEN", "APP_SECRET")
+_OUTBOUND_OPTIONAL_ENV_VARS = ("CLOUD_API_ACCESS_TOKEN", "WA_PHONE_NUMBER_ID")
+
 
 def _build_signature(app_secret: str, payload: bytes) -> str:
     digest = hmac.new(app_secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
@@ -21,17 +24,12 @@ def _startup_headers() -> dict[str, str]:
     return {"X-Startup-Check": "1"}
 
 
+def _collect_missing_env_vars(names: tuple[str, ...]) -> list[str]:
+    return [name for name in names if not os.getenv(name)]
+
+
 def run_startup_webhook_checks(app: Flask) -> None:
-    verify_token = os.getenv("VERIFY_TOKEN")
-    app_secret = os.getenv("APP_SECRET")
-    missing_vars = [
-        var_name
-        for var_name, value in {
-            "VERIFY_TOKEN": verify_token,
-            "APP_SECRET": app_secret,
-        }.items()
-        if not value
-    ]
+    missing_vars = _collect_missing_env_vars(_STRICT_REQUIRED_ENV_VARS)
     if missing_vars:
         missing = ", ".join(missing_vars)
         raise RuntimeError(
@@ -39,6 +37,16 @@ def run_startup_webhook_checks(app: Flask) -> None:
             "Set them before running `python run.py`."
         )
 
+    optional_missing = _collect_missing_env_vars(_OUTBOUND_OPTIONAL_ENV_VARS)
+    if optional_missing:
+        app.logger.warning(
+            "[startup] missing optional outbound env vars: %s. "
+            "Webhook listener can run, but sending messages to WhatsApp Cloud API will fail until they are set.",
+            ", ".join(optional_missing),
+        )
+
+    verify_token = os.environ["VERIFY_TOKEN"]
+    app_secret = os.environ["APP_SECRET"]
     assert verify_token is not None
     assert app_secret is not None
     challenge = "startup-check"

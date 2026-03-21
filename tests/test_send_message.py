@@ -1,9 +1,20 @@
 import json
 
 import pytest
+from urllib.error import HTTPError
+from io import BytesIO
 
 from src.interface_adapters.gateways.whatsapp_cloud_api_gateway import WhatsAppCloudApiGateway
+from src.use_cases.errors import ExpiredAccessTokenError, TemporaryProviderError
 from src.use_cases.send_whatsapp_message import send_whatsapp_text_message
+
+
+class _StaticTokenProvider:
+    def __init__(self, token: str = "token") -> None:
+        self._token = token
+
+    def get_access_token(self) -> str:
+        return self._token
 
 
 class _FakeGateway:
@@ -49,7 +60,7 @@ def test_send_whatsapp_text_message_rejects_empty_inputs():
 
 def test_whatsapp_cloud_api_gateway_builds_payload():
     gateway = WhatsAppCloudApiGateway(
-        access_token="token",
+        token_provider=_StaticTokenProvider("token"),
         phone_number_id="123456",
         api_version="v20.0",
     )
@@ -63,7 +74,7 @@ def test_whatsapp_cloud_api_gateway_builds_payload():
 
 
 def test_whatsapp_cloud_api_gateway_send_text_message_parses_message_id(monkeypatch):
-    gateway = WhatsAppCloudApiGateway(access_token="token", phone_number_id="123456")
+    gateway = WhatsAppCloudApiGateway(token_provider=_StaticTokenProvider("token"), phone_number_id="123456")
 
     def fake_urlopen(request):
         assert request.full_url == "https://graph.facebook.com/v20.0/123456/messages"
@@ -76,3 +87,50 @@ def test_whatsapp_cloud_api_gateway_send_text_message_parses_message_id(monkeypa
 
     message_id = gateway.send_text_message(to="5491112345678", text="hola")
     assert message_id == "wamid.abc"
+
+
+def test_whatsapp_cloud_api_gateway_maps_expired_token_error(monkeypatch):
+    gateway = WhatsAppCloudApiGateway(token_provider=_StaticTokenProvider("token"), phone_number_id="123456")
+
+    def fake_urlopen(request):  # noqa: ANN001
+        raise HTTPError(
+            url=request.full_url,
+            code=401,
+            msg="Unauthorized",
+            hdrs=None,
+            fp=BytesIO(
+                (
+                    b'{"error":{"message":"token expired","type":"OAuthException",'
+                    b'"code":190,"error_subcode":463}}'
+                ),
+            ),
+        )
+
+    monkeypatch.setattr(
+        "src.interface_adapters.gateways.whatsapp_cloud_api_gateway.urlopen",
+        fake_urlopen,
+    )
+
+    with pytest.raises(ExpiredAccessTokenError):
+        gateway.send_text_message(to="5491112345678", text="hola")
+
+
+def test_whatsapp_cloud_api_gateway_maps_non_auth_http_error_to_provider_error(monkeypatch):
+    gateway = WhatsAppCloudApiGateway(token_provider=_StaticTokenProvider("token"), phone_number_id="123456")
+
+    def fake_urlopen(request):  # noqa: ANN001
+        raise HTTPError(
+            url=request.full_url,
+            code=400,
+            msg="Bad Request",
+            hdrs=None,
+            fp=BytesIO(b'{"error":{"message":"bad request"}}'),
+        )
+
+    monkeypatch.setattr(
+        "src.interface_adapters.gateways.whatsapp_cloud_api_gateway.urlopen",
+        fake_urlopen,
+    )
+
+    with pytest.raises(TemporaryProviderError):
+        gateway.send_text_message(to="5491112345678", text="hola")

@@ -18,7 +18,9 @@ class _SecretsRedactionFilter(logging.Filter):
             os.getenv("VERIFY_TOKEN", ""),
             os.getenv("APP_SECRET", ""),
             os.getenv("CLOUD_API_ACCESS_TOKEN", ""),
+            os.getenv("ADMIN_API_TOKEN", ""),
             os.getenv("NGROK_AUTHTOKEN", ""),
+            os.getenv("OPENCLAW_AGENT_HOOK_TOKEN", ""),
         ]
         self._secrets = [secret for secret in raw_secrets if secret]
         self._bearer_pattern = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+")

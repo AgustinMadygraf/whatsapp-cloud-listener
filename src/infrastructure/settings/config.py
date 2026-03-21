@@ -9,7 +9,22 @@ import os
 import secrets
 from pathlib import Path
 
-NGROK_ENABLED = True
+# Non-secret configuration is hardcoded here by design.
+_FLASK_DEBUG = False
+_WEBHOOK_IDEMPOTENCY_TTL_SECONDS = 300
+_PORT = 8000
+_WA_PHONE_NUMBER_ID = "969526552905452"
+_ADMIN_MESSAGES_ALLOW_SENSITIVE = False
+_ADMIN_MESSAGES_LOCAL_ONLY = True
+_ADMIN_MESSAGES_REQUIRE_AUTH = True
+_OPENCLAW_AGENT_HOOK_ENABLED = True
+_OPENCLAW_AGENT_HOOK_URL = "http://127.0.0.1:18789/hooks/agent"
+_OPENCLAW_AGENT_HOOK_AGENT_ID = "hooks"
+_OPENCLAW_AGENT_HOOK_TIMEOUT_SECONDS = 10
+_OPENCLAW_REPLY_ENABLED = True
+_NGROK_ENABLED = True
+_NGROK_SUBDOMAIN = "unhued-tashia-beforehand.ngrok-free.app"
+
 _ADMIN_TOKEN_PLACEHOLDERS = {
     "",
     "replace_me",
@@ -61,7 +76,7 @@ def load_environment() -> None:
 
 
 def get_flask_debug() -> bool:
-    return os.getenv("FLASK_DEBUG", "0").lower() in {"1", "true", "yes", "on"}
+    return _FLASK_DEBUG
 
 
 def get_log_level() -> int:
@@ -69,21 +84,11 @@ def get_log_level() -> int:
 
 
 def get_idempotency_ttl_seconds() -> int:
-    raw_value = os.getenv("WEBHOOK_IDEMPOTENCY_TTL_SECONDS", "300")
-    try:
-        ttl_seconds = int(raw_value)
-    except ValueError:
-        return 300
-    return ttl_seconds if ttl_seconds > 0 else 300
+    return _WEBHOOK_IDEMPOTENCY_TTL_SECONDS
 
 
 def get_port() -> int:
-    raw_value = os.getenv("PORT", "8000")
-    try:
-        port = int(raw_value)
-    except ValueError:
-        return 8000
-    return port if port > 0 else 8000
+    return _PORT
 
 
 def get_cloud_api_access_token() -> str:
@@ -91,7 +96,7 @@ def get_cloud_api_access_token() -> str:
 
 
 def get_wa_phone_number_id() -> str:
-    return os.getenv("WA_PHONE_NUMBER_ID", "")
+    return _WA_PHONE_NUMBER_ID
 
 
 def get_admin_api_token() -> str:
@@ -106,23 +111,51 @@ def get_admin_api_token() -> str:
 
 
 def is_admin_include_sensitive_enabled() -> bool:
-    return os.getenv("ADMIN_MESSAGES_ALLOW_SENSITIVE", "0").lower() in {"1", "true", "yes", "on"}
+    return _ADMIN_MESSAGES_ALLOW_SENSITIVE
 
 
 def is_admin_messages_local_only() -> bool:
-    return os.getenv("ADMIN_MESSAGES_LOCAL_ONLY", "1").lower() in {"1", "true", "yes", "on"}
+    return _ADMIN_MESSAGES_LOCAL_ONLY
 
 
 def is_admin_messages_auth_required() -> bool:
-    return os.getenv("ADMIN_MESSAGES_REQUIRE_AUTH", "1").lower() in {"1", "true", "yes", "on"}
+    return _ADMIN_MESSAGES_REQUIRE_AUTH
+
+
+def is_openclaw_agent_hook_enabled() -> bool:
+    return _OPENCLAW_AGENT_HOOK_ENABLED
+
+
+def get_openclaw_agent_hook_url() -> str:
+    return _OPENCLAW_AGENT_HOOK_URL
+
+
+def get_openclaw_agent_hook_token() -> str:
+    return os.getenv("OPENCLAW_AGENT_HOOK_TOKEN", "").strip()
+
+
+def get_openclaw_agent_hook_agent_id() -> str:
+    return _OPENCLAW_AGENT_HOOK_AGENT_ID
+
+
+def get_openclaw_agent_hook_timeout_seconds() -> int:
+    return _OPENCLAW_AGENT_HOOK_TIMEOUT_SECONDS
+
+
+def is_openclaw_reply_enabled() -> bool:
+    return _OPENCLAW_REPLY_ENABLED
+
+
+def get_openclaw_reply_token() -> str:
+    return os.getenv("OPENCLAW_REPLY_TOKEN", "").strip()
 
 
 def is_ngrok_enabled() -> bool:
-    return NGROK_ENABLED
+    return _NGROK_ENABLED
 
 
 def get_ngrok_subdomain() -> str:
-    return os.getenv("NGROK_SUBDOMAIN", "").strip()
+    return _NGROK_SUBDOMAIN
 
 
 def get_ngrok_authtoken() -> str:

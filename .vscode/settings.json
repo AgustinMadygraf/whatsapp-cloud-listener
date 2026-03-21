@@ -1,0 +1,14 @@
+﻿{
+  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}"
+  ],
+  "pylint.path": [
+    "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+    "-m",
+    "pylint"
+  ],
+  "pylint.args": [
+    "--source-roots=."
+  ]
+}

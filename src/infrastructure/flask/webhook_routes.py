@@ -13,7 +13,10 @@ from flask import Blueprint, abort, current_app, request
 
 from src.infrastructure.memory.idempotency_store_memory import InMemoryIdempotencyStore
 from src.infrastructure.memory.received_messages_store_memory import InMemoryReceivedMessagesStore
+from src.infrastructure.settings.outbound_metrics import OutboundMetrics
 from src.interface_adapters.controllers.webhook_controller import process_webhook_event
+from src.use_cases.errors import ExpiredAccessTokenError, OutboundAuthError, OutboundProviderError
+from src.use_cases.send_whatsapp_message import send_whatsapp_text_message
 from src.use_cases.validate_signature import has_valid_signature
 from src.use_cases.verify_webhook import verify_webhook_subscription
 
@@ -58,11 +61,35 @@ def _is_truthy(value: str | None) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _outbound_metrics() -> OutboundMetrics | None:
+    metrics = current_app.config.get("OUTBOUND_METRICS")
+    if isinstance(metrics, OutboundMetrics):
+        return metrics
+    return None
+
+
+def _classify_provider_failure(exc: OutboundProviderError) -> str:
+    if isinstance(exc, ExpiredAccessTokenError):
+        return "token_expired"
+    if exc.http_status is not None and 400 <= exc.http_status < 500:
+        return "provider_4xx"
+    if exc.http_status is not None and exc.http_status >= 500:
+        return "provider_5xx"
+    return "network"
+
+
 def _extract_admin_token() -> str:
     auth_header = request.headers.get("Authorization", "").strip()
     if auth_header.lower().startswith("bearer "):
         return auth_header[7:].strip()
     return request.headers.get("X-Admin-Token", "").strip()
+
+
+def _extract_openclaw_reply_token() -> str:
+    auth_header = request.headers.get("Authorization", "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return request.headers.get("X-OpenClaw-Reply-Token", "").strip()
 
 
 def _is_loopback_address(remote_addr: str | None) -> bool:
@@ -105,6 +132,26 @@ def _authorize_admin_request(request_id: str) -> None:
         abort(403)
 
 
+def _authorize_openclaw_reply_request(request_id: str) -> None:
+    if not bool(current_app.config.get("OPENCLAW_REPLY_ENABLED", False)):
+        abort(404)
+
+    expected_token = str(current_app.config.get("OPENCLAW_REPLY_TOKEN", "")).strip()
+    presented_token = _extract_openclaw_reply_token()
+
+    if not expected_token:
+        current_app.logger.error("[openclaw-reply] request_id=%s missing OPENCLAW_REPLY_TOKEN", request_id)
+        abort(403)
+
+    if not presented_token:
+        current_app.logger.warning("[openclaw-reply] request_id=%s missing credentials", request_id)
+        abort(401)
+
+    if not compare_digest(presented_token, expected_token):
+        current_app.logger.warning("[openclaw-reply] request_id=%s invalid credentials", request_id)
+        abort(403)
+
+
 @webhook_bp.get("/webhook")
 def verify_webhook():
     mode = request.args.get("hub.mode")
@@ -129,6 +176,65 @@ def verify_webhook():
 @webhook_bp.get("/health")
 def health_check():
     return {"status": "ok"}, 200
+
+
+@webhook_bp.get("/health/outbound")
+def health_outbound_check():
+    reply_enabled = bool(current_app.config.get("OPENCLAW_REPLY_ENABLED", False))
+    gateway = current_app.config.get("WHATSAPP_GATEWAY")
+    token_provider = current_app.config.get("WHATSAPP_TOKEN_PROVIDER")
+    metrics = _outbound_metrics()
+    metrics_snapshot = metrics.snapshot() if metrics is not None else {}
+
+    if not reply_enabled:
+        return {
+            "status": "disabled",
+            "outbound_enabled": False,
+            "checks": {"reply_enabled": False},
+            "metrics": metrics_snapshot,
+        }, 200
+
+    if gateway is None:
+        return {
+            "status": "fail",
+            "outbound_enabled": True,
+            "checks": {"gateway_ready": False},
+            "metrics": metrics_snapshot,
+            "error_code": "WHATSAPP_GATEWAY_UNAVAILABLE",
+        }, 503
+
+    if token_provider is None:
+        return {
+            "status": "fail",
+            "outbound_enabled": True,
+            "checks": {"token_provider_ready": False},
+            "metrics": metrics_snapshot,
+            "error_code": "WHATSAPP_TOKEN_PROVIDER_UNAVAILABLE",
+        }, 503
+
+    try:
+        access_token = token_provider.get_access_token()
+    except OutboundAuthError as exc:
+        return {
+            "status": "fail",
+            "outbound_enabled": True,
+            "checks": {"token_present": False},
+            "metrics": metrics_snapshot,
+            "error_code": "WHATSAPP_TOKEN_INVALID",
+            "error": str(exc),
+        }, 503
+
+    return {
+        "status": "ok",
+        "outbound_enabled": True,
+        "checks": {
+            "reply_enabled": True,
+            "gateway_ready": True,
+            "token_provider_ready": True,
+            "token_present": bool(access_token.strip()),
+        },
+        "metrics": metrics_snapshot,
+    }, 200
 
 
 @webhook_bp.get("/admin/messages")
@@ -182,6 +288,112 @@ def list_recent_messages():
     }, 200
 
 
+@webhook_bp.get("/admin/metrics")
+def get_admin_metrics():
+    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    _enforce_admin_network_policy(request_id=request_id)
+    _authorize_admin_request(request_id=request_id)
+
+    metrics = _outbound_metrics()
+    outbound = metrics.snapshot() if metrics is not None else {}
+    total_stored = _received_messages_store.count()
+
+    current_app.logger.info(
+        "[admin] metrics request_id=%s outbound_keys=%s total_stored=%s",
+        request_id,
+        len(outbound),
+        total_stored,
+    )
+    return {
+        "request_id": request_id,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "outbound_metrics": outbound,
+        "received_messages_total_stored": total_stored,
+    }, 200
+
+
+@webhook_bp.post("/openclaw/reply")
+def send_openclaw_reply():
+    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    _authorize_openclaw_reply_request(request_id=request_id)
+
+    body = request.get_json(silent=True)
+    if body is None:
+        current_app.logger.warning("[openclaw-reply] request_id=%s invalid json", request_id)
+        return {"error": "invalid json"}, 400
+
+    to = body.get("to")
+    text = body.get("text")
+    if not isinstance(to, str) or not isinstance(text, str):
+        current_app.logger.warning("[openclaw-reply] request_id=%s missing to/text", request_id)
+        return {"error": "to and text are required"}, 400
+
+    gateway = current_app.config.get("WHATSAPP_GATEWAY")
+    if gateway is None:
+        current_app.logger.error("[openclaw-reply] request_id=%s WhatsApp gateway unavailable", request_id)
+        abort(503)
+
+    try:
+        message_id = send_whatsapp_text_message(gateway=gateway, to=to, text=text)
+    except ValueError as exc:
+        current_app.logger.warning("[openclaw-reply] request_id=%s invalid payload: %s", request_id, exc)
+        return {"error": str(exc)}, 400
+    except ExpiredAccessTokenError as exc:
+        metrics = _outbound_metrics()
+        if metrics is not None:
+            metrics.increment_failure("token_expired")
+        current_app.logger.error(
+            "[openclaw-reply] request_id=%s provider=%s reason=token_expired http_status=%s meta_code=%s meta_subcode=%s send failed: %s",
+            request_id,
+            exc.provider,
+            exc.http_status,
+            exc.meta_code,
+            exc.meta_subcode,
+            exc,
+        )
+        return {
+            "error": str(exc),
+            "error_code": "WHATSAPP_TOKEN_EXPIRED",
+            "request_id": request_id,
+        }, 503
+    except OutboundProviderError as exc:
+        reason = _classify_provider_failure(exc)
+        metrics = _outbound_metrics()
+        if metrics is not None:
+            metrics.increment_failure(reason)
+        current_app.logger.error(
+            "[openclaw-reply] request_id=%s provider=%s reason=%s http_status=%s meta_code=%s meta_subcode=%s send failed: %s",
+            request_id,
+            exc.provider,
+            reason,
+            exc.http_status,
+            exc.meta_code,
+            exc.meta_subcode,
+            exc,
+        )
+        return {
+            "error": str(exc),
+            "error_code": "WHATSAPP_PROVIDER_ERROR",
+            "reason": reason,
+            "request_id": request_id,
+        }, 502
+
+    metrics = _outbound_metrics()
+    if metrics is not None:
+        metrics.increment_sent()
+    current_app.logger.info(
+        "[openclaw-reply] request_id=%s sent reply to=%s message_id=%s",
+        request_id,
+        _mask_phone(to.strip()),
+        message_id,
+    )
+    return {
+        "status": "sent",
+        "request_id": request_id,
+        "message_id": message_id,
+    }, 200
+
+
 @webhook_bp.post("/webhook")
 def receive_webhook():
     app_secret = os.environ["APP_SECRET"]
@@ -223,4 +435,5 @@ def receive_webhook():
         ttl_seconds=current_app.config["WEBHOOK_IDEMPOTENCY_TTL_SECONDS"],
         logger=current_app.logger,
         received_messages_store=_received_messages_store,
+        message_forwarder=current_app.config.get("OPENCLAW_AGENT_HOOK_FORWARDER"),
     )
