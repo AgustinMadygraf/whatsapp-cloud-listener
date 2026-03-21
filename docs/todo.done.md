@@ -1,4 +1,33 @@
-# Tareas Ejecutadas (`docs/todo.done.md`)
+﻿# Tareas Ejecutadas (`docs/todo.done.md`)
+
+## 2026-03-21 - docs-maintainer
+
+### [alta] Sincronizar documentacion con configuracion hardcodeada y secrets
+- Skill origen: `docs-maintainer`
+- Ubicacion: `docs/env-vars.md`, `.env`, `.env.example`, `src/infrastructure/settings/config.py`
+- Decision: Ejecutada con confirmacion explicita del usuario.
+- Implementacion:
+  - `.env` y `.env.example` quedan solo con secrets.
+  - Variables no sensibles pasan a constantes hardcodeadas en `config.py`.
+  - `docs/env-vars.md` se actualiza para reflejar este esquema.
+- Validacion: suite `pytest` completa en verde.
+
+### [media] Generar indice de ADRs faltante
+- Skill origen: `docs-maintainer`
+- Ubicacion: `docs/decisions/README.md`
+- Decision: Ejecutada con confirmacion explicita del usuario.
+- Implementacion: indice con ADR-001 y ADR-002, y enlace a `preguntas-arquitectura.md`.
+- Validacion: enlaces locales verificados.
+
+### [media] Limpiar backlog documental desactualizado
+- Skill origen: `docs-maintainer`
+- Ubicacion: `docs/todo.md`, `docs/README.md`
+- Decision: Ejecutada con confirmacion explicita del usuario.
+- Implementacion:
+  - Se removieron hallazgos ya mitigados.
+  - Se corrigio texto con encoding roto.
+  - Se agrego referencia al runbook outbound y al indice de ADRs.
+- Validacion: revision de consistencia entre docs y codigo actual.
 
 ## 2026-03-19 - skill-backend-orchestrator
 
@@ -61,10 +90,11 @@
 
 ### [alta] Configurar variable de entorno de TTL
 - Skill origen: `todo-workflow`
-- Ubicacion: `.env.example`
+- Ubicacion: `.env.example` (historico)
 - Decision: Ejecutada automaticamente (certeza de bajo riesgo).
 - Implementacion: Se agrego `WEBHOOK_IDEMPOTENCY_TTL_SECONDS=300`.
-- Validacion: `run.py` lee la variable y aplica fallback seguro.
+- Nota: mas adelante se migro a configuracion hardcodeada en `config.py`.
+- Validacion: `run.py` lee la configuracion vigente por `config.py`.
 
 ### [alta] Agregar pruebas automatizadas de no reprocesamiento
 - Skill origen: `todo-workflow`

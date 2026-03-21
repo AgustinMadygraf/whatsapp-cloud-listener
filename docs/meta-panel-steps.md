@@ -20,9 +20,9 @@ Guia orientada a primera configuracion para recibir mensajes entrantes por webho
 1. Entrar en `WhatsApp` > `Getting Started`.
 2. Copiar el `Temporary access token` o el token que corresponda a tu entorno.
 3. Copiar el `Phone number ID`.
-4. Guardar ambos valores en variables de entorno:
+4. Guardar el token en variable de entorno:
    - `CLOUD_API_ACCESS_TOKEN`
-   - `WA_PHONE_NUMBER_ID`
+5. Configurar `Phone number ID` en `src/infrastructure/settings/config.py` (constante `_WA_PHONE_NUMBER_ID`).
 
 ## 4) Configurar Callback URL
 
