@@ -1,5 +1,57 @@
-﻿# Tareas Ejecutadas (`docs/todo.done.md`)
+﻿# Tareas Ejecutadas (docs/todo.done.md)
 
+## 2026-03-21 - todo-workflow (skill-backend-orchestrator)
+
+### [alta] Cambiar default de tunel publico a deshabilitado
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/infrastructure/settings/config.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion: `_NGROK_ENABLED` pasa de `True` a `False`.
+- Validacion: pruebas de configuracion y suite completa en verde.
+
+### [alta] Agregar timeout explicito a envio saliente WhatsApp Cloud API
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/interface_adapters/gateways/whatsapp_cloud_api_gateway.py`, `src/infrastructure/flask/app.py`, `src/infrastructure/settings/config.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion:
+  - `WhatsAppCloudApiGateway` ahora recibe `timeout_seconds`.
+  - `urlopen(request, timeout=...)` evita bloqueo indefinido.
+  - `create_app` inyecta timeout hardcodeado desde config.
+- Validacion: tests de gateway/reply y suite completa en verde.
+
+### [media] Remover lectura directa de secrets en handlers HTTP
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/infrastructure/flask/webhook_routes.py`, `src/infrastructure/flask/app.py`, `src/infrastructure/settings/config.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion:
+  - `verify_webhook` y `receive_webhook` dejan de usar `os.environ[...]`.
+  - Secrets `VERIFY_TOKEN` y `APP_SECRET` se cargan en bootstrap y se exponen via `app.config`.
+  - `create_app` falla temprano si faltan secrets requeridos.
+- Validacion: pruebas webhook en verde.
+
+### [media] Incorporar rate limiting en endpoints expuestos
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/infrastructure/memory/rate_limiter_memory.py`, `src/infrastructure/flask/webhook_routes.py`, `src/infrastructure/flask/app.py`, `src/infrastructure/settings/config.py`, `tests/test_webhook.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion:
+  - Nuevo `InMemoryRateLimiter` con ventana deslizante de 60s.
+  - Aplicado en `GET /webhook`, `POST /webhook` y `GET /admin/messages`.
+  - Nuevos tests validan respuesta `429` al superar umbral.
+- Validacion: suite completa en verde.
+
+### [baja] Optimizar limpieza de idempotencia para evitar O(n) por request
+- Skill origen: `todo-workflow`
+- Ubicacion: `src/infrastructure/memory/idempotency_store_memory.py`
+- Decision: Ejecutada automaticamente (certeza de bajo riesgo).
+- Implementacion:
+  - Reemplazo de barrido completo por heap de expiracion (`heapq`).
+  - Cleanup incremental `O(k log n)` solo sobre vencidos.
+- Validacion: tests funcionales de webhook/idempotencia en verde.
+
+### Resultado del workflow
+- `docs/todo.md` vaciado completamente.
+- No se escalaron dudas de alto nivel a `docs/decisions/preguntas-arquitectura.md`.
+- Validacion final: `pytest` -> `50 passed`.
 ## 2026-03-21 - docs-maintainer
 
 ### [alta] Sincronizar documentacion con configuracion hardcodeada y secrets
@@ -139,3 +191,4 @@
 - Decision: Ejecutada automaticamente (certeza de bajo riesgo).
 - Implementacion: Nuevas pruebas unitarias para casos de uso extraidos, manteniendo pruebas de endpoint.
 - Validacion: `python -m pytest -q` => `10 passed`.
+

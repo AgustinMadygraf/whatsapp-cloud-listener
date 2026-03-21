@@ -22,8 +22,12 @@ _OPENCLAW_AGENT_HOOK_URL = "http://127.0.0.1:18789/hooks/agent"
 _OPENCLAW_AGENT_HOOK_AGENT_ID = "hooks"
 _OPENCLAW_AGENT_HOOK_TIMEOUT_SECONDS = 10
 _OPENCLAW_REPLY_ENABLED = True
-_NGROK_ENABLED = True
+_NGROK_ENABLED = False
 _NGROK_SUBDOMAIN = "unhued-tashia-beforehand.ngrok-free.app"
+_WHATSAPP_CLOUD_API_TIMEOUT_SECONDS = 10
+_WEBHOOK_POST_RATE_LIMIT_PER_MINUTE = 120
+_WEBHOOK_GET_RATE_LIMIT_PER_MINUTE = 60
+_ADMIN_RATE_LIMIT_PER_MINUTE = 30
 
 _ADMIN_TOKEN_PLACEHOLDERS = {
     "",
@@ -95,6 +99,14 @@ def get_cloud_api_access_token() -> str:
     return os.getenv("CLOUD_API_ACCESS_TOKEN", "")
 
 
+def get_verify_token() -> str:
+    return os.getenv("VERIFY_TOKEN", "").strip()
+
+
+def get_app_secret() -> str:
+    return os.getenv("APP_SECRET", "").strip()
+
+
 def get_wa_phone_number_id() -> str:
     return _WA_PHONE_NUMBER_ID
 
@@ -160,3 +172,19 @@ def get_ngrok_subdomain() -> str:
 
 def get_ngrok_authtoken() -> str:
     return os.getenv("NGROK_AUTHTOKEN", "").strip()
+
+
+def get_webhook_post_rate_limit_per_minute() -> int:
+    return _WEBHOOK_POST_RATE_LIMIT_PER_MINUTE
+
+
+def get_webhook_get_rate_limit_per_minute() -> int:
+    return _WEBHOOK_GET_RATE_LIMIT_PER_MINUTE
+
+
+def get_admin_rate_limit_per_minute() -> int:
+    return _ADMIN_RATE_LIMIT_PER_MINUTE
+
+
+def get_whatsapp_cloud_api_timeout_seconds() -> int:
+    return _WHATSAPP_CLOUD_API_TIMEOUT_SECONDS

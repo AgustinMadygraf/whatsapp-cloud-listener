@@ -14,10 +14,17 @@ from src.use_cases.ports.token_provider import TokenProvider
 
 
 class WhatsAppCloudApiGateway:
-    def __init__(self, token_provider: TokenProvider, phone_number_id: str, api_version: str = "v20.0") -> None:
+    def __init__(
+        self,
+        token_provider: TokenProvider,
+        phone_number_id: str,
+        api_version: str = "v20.0",
+        timeout_seconds: int = 10,
+    ) -> None:
         self._token_provider = token_provider
         self._phone_number_id = phone_number_id
         self._api_version = api_version
+        self._timeout_seconds = timeout_seconds
 
     def _messages_url(self) -> str:
         return f"https://graph.facebook.com/{self._api_version}/{self._phone_number_id}/messages"
@@ -69,7 +76,7 @@ class WhatsAppCloudApiGateway:
         )
 
         try:
-            with urlopen(request) as response:
+            with urlopen(request, timeout=self._timeout_seconds) as response:
                 raw_response = response.read()
         except HTTPError as exc:
             error_body = exc.read().decode("utf-8", errors="replace").strip()

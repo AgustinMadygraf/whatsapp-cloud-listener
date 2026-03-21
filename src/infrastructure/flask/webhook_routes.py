@@ -4,7 +4,6 @@ Path: src/infrastructure/flask/webhook_routes.py
 
 from __future__ import annotations
 
-import os
 import uuid
 from datetime import datetime, timezone
 from hmac import compare_digest
@@ -76,6 +75,23 @@ def _classify_provider_failure(exc: OutboundProviderError) -> str:
     if exc.http_status is not None and exc.http_status >= 500:
         return "provider_5xx"
     return "network"
+
+
+def _enforce_rate_limit(route_key: str, limit_per_minute: int, request_id: str) -> None:
+    limiter = current_app.config.get("RATE_LIMITER")
+    if limiter is None:
+        return
+    remote_addr = request.remote_addr or "unknown"
+    key = f"{route_key}:{remote_addr}"
+    if not limiter.is_allowed(key=key, limit=limit_per_minute):
+        current_app.logger.warning(
+            "[ratelimit] request_id=%s route=%s remote_addr=%s limit_per_minute=%s",
+            request_id,
+            route_key,
+            remote_addr,
+            limit_per_minute,
+        )
+        abort(429)
 
 
 def _extract_admin_token() -> str:
@@ -154,6 +170,12 @@ def _authorize_openclaw_reply_request(request_id: str) -> None:
 
 @webhook_bp.get("/webhook")
 def verify_webhook():
+    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    _enforce_rate_limit(
+        route_key="GET:/webhook",
+        limit_per_minute=int(current_app.config.get("WEBHOOK_GET_RATE_LIMIT_PER_MINUTE", 60)),
+        request_id=request_id,
+    )
     mode = request.args.get("hub.mode")
     token = request.args.get("hub.verify_token")
     challenge = request.args.get("hub.challenge")
@@ -162,7 +184,7 @@ def verify_webhook():
     if mode is None and token is None and challenge is None:
         return "forbidden", 403
 
-    verify_token = os.environ["VERIFY_TOKEN"]
+    verify_token = str(current_app.config.get("VERIFY_TOKEN", "")).strip()
     response_body, status = verify_webhook_subscription(
         mode=mode,
         token=token,
@@ -240,6 +262,11 @@ def health_outbound_check():
 @webhook_bp.get("/admin/messages")
 def list_recent_messages():
     request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    _enforce_rate_limit(
+        route_key="GET:/admin/messages",
+        limit_per_minute=int(current_app.config.get("ADMIN_RATE_LIMIT_PER_MINUTE", 30)),
+        request_id=request_id,
+    )
     _enforce_admin_network_policy(request_id=request_id)
     _authorize_admin_request(request_id=request_id)
 
@@ -396,10 +423,15 @@ def send_openclaw_reply():
 
 @webhook_bp.post("/webhook")
 def receive_webhook():
-    app_secret = os.environ["APP_SECRET"]
+    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
+    _enforce_rate_limit(
+        route_key="POST:/webhook",
+        limit_per_minute=int(current_app.config.get("WEBHOOK_POST_RATE_LIMIT_PER_MINUTE", 120)),
+        request_id=request_id,
+    )
+    app_secret = str(current_app.config.get("APP_SECRET", "")).strip()
     raw_body = request.get_data()
     signature = request.headers.get("X-Hub-Signature-256", "")
-    request_id = request.headers.get("X-Request-Id") or str(uuid.uuid4())
     is_startup_check = request.headers.get("X-Startup-Check") == "1"
 
     current_app.logger.info("Incoming webhook request body_bytes=%s", len(raw_body))

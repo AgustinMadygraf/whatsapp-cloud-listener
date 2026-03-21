@@ -76,7 +76,7 @@ def test_whatsapp_cloud_api_gateway_builds_payload():
 def test_whatsapp_cloud_api_gateway_send_text_message_parses_message_id(monkeypatch):
     gateway = WhatsAppCloudApiGateway(token_provider=_StaticTokenProvider("token"), phone_number_id="123456")
 
-    def fake_urlopen(request):
+    def fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001
         assert request.full_url == "https://graph.facebook.com/v20.0/123456/messages"
         return _FakeResponse({"messages": [{"id": "wamid.abc"}]})
 
@@ -92,7 +92,7 @@ def test_whatsapp_cloud_api_gateway_send_text_message_parses_message_id(monkeypa
 def test_whatsapp_cloud_api_gateway_maps_expired_token_error(monkeypatch):
     gateway = WhatsAppCloudApiGateway(token_provider=_StaticTokenProvider("token"), phone_number_id="123456")
 
-    def fake_urlopen(request):  # noqa: ANN001
+    def fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001
         raise HTTPError(
             url=request.full_url,
             code=401,
@@ -118,7 +118,7 @@ def test_whatsapp_cloud_api_gateway_maps_expired_token_error(monkeypatch):
 def test_whatsapp_cloud_api_gateway_maps_non_auth_http_error_to_provider_error(monkeypatch):
     gateway = WhatsAppCloudApiGateway(token_provider=_StaticTokenProvider("token"), phone_number_id="123456")
 
-    def fake_urlopen(request):  # noqa: ANN001
+    def fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001
         raise HTTPError(
             url=request.full_url,
             code=400,

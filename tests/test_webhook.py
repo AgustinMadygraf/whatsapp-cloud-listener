@@ -475,13 +475,44 @@ def test_ngrok_is_disabled_by_default(monkeypatch):
 
     from src.infrastructure.settings.config import is_ngrok_enabled
 
-    assert is_ngrok_enabled() is True
+    assert is_ngrok_enabled() is False
 
 
 def test_ngrok_can_be_enabled_from_env(monkeypatch):
     from src.infrastructure.settings.config import is_ngrok_enabled
 
-    assert is_ngrok_enabled() is True
+    assert is_ngrok_enabled() is False
+
+
+def test_webhook_post_rate_limit_returns_429(client):
+    payload = {"entry": []}
+    raw_payload = json.dumps(payload).encode("utf-8")
+    signature = _signature("test_app_secret", raw_payload)
+    client.application.config["WEBHOOK_POST_RATE_LIMIT_PER_MINUTE"] = 1
+
+    first = client.post(
+        "/webhook",
+        data=raw_payload,
+        headers={"X-Hub-Signature-256": signature},
+        content_type="application/json",
+    )
+    second = client.post(
+        "/webhook",
+        data=raw_payload,
+        headers={"X-Hub-Signature-256": signature},
+        content_type="application/json",
+    )
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+
+
+def test_admin_messages_rate_limit_returns_429(client):
+    client.application.config["ADMIN_RATE_LIMIT_PER_MINUTE"] = 1
+    first = client.get("/admin/messages?limit=1", headers=_admin_headers())
+    second = client.get("/admin/messages?limit=1", headers=_admin_headers())
+    assert first.status_code == 200
+    assert second.status_code == 429
 
 
 def test_startup_checks_warn_when_outbound_whatsapp_env_vars_are_missing(monkeypatch, caplog):
@@ -652,7 +683,7 @@ def test_openclaw_reply_sends_whatsapp_message(monkeypatch):
         def read(self) -> bytes:
             return b'{"messages":[{"id":"wamid.reply.1"}]}'
 
-    def _fake_urlopen(request):  # noqa: ANN001
+    def _fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001
         captured["url"] = request.full_url
         captured["authorization"] = request.get_header("Authorization")
         captured["body"] = request.data.decode("utf-8")
@@ -740,7 +771,7 @@ def test_openclaw_reply_surfaces_whatsapp_cloud_errors(monkeypatch):
 
     import run
 
-    def _fake_urlopen(request):  # noqa: ANN001
+    def _fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001
         raise HTTPError(
             url=request.full_url,
             code=400,
@@ -779,7 +810,7 @@ def test_openclaw_reply_maps_expired_token_to_503(monkeypatch):
 
     import run
 
-    def _fake_urlopen(request):  # noqa: ANN001
+    def _fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001
         raise HTTPError(
             url=request.full_url,
             code=401,
